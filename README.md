@@ -18,8 +18,8 @@ build products, browser bookmarks, and runtime state are not included.
 `dwm-status` now lives in `~/.config/scripts/` and is started from
 `~/.xprofile`.
 
-To rebuild a suckless program, run `make` from its directory. Build artifacts
-are ignored.
+To rebuild a suckless program, run `sudo make clean install` from its
+directory. Build artifacts are ignored.
 
 Run `~/.config/scripts/update-dotfiles.sh` after changing the selected configs
 or suckless sources to refresh this snapshot. The updater stays in `~/.config`
