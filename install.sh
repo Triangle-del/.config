@@ -36,6 +36,46 @@ script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
     exit 1
 }
 
+count_entries() {
+    local count=0 entry
+    while IFS= read -r -d '' entry; do
+        count=$((count + 1))
+    done < <(find "$1" -mindepth 1 -print0)
+    printf '%d' "$count"
+}
+
+progress_done=0
+progress_total=$(( $(count_entries "$script_dir/home") + $(count_entries "$script_dir/config") ))
+if [[ "$install_packages" == true ]]; then
+    progress_total=$((progress_total + 4))
+fi
+if [[ "$build_suckless" == true ]]; then
+    progress_total=$((progress_total + 3))
+fi
+
+show_progress() {
+    local label=$1 width=24 percent filled i
+    percent=$((progress_done * 100 / progress_total))
+    filled=$((percent * width / 100))
+    printf '[%3d%%] [' "$percent" >&2
+    for ((i = 0; i < width; i++)); do
+        if ((i < filled)); then
+            printf '#' >&2
+        else
+            printf '-' >&2
+        fi
+    done
+    printf '] %s\n' "$label" >&2
+}
+
+progress_advance() {
+    progress_done=$((progress_done + $1))
+}
+
+progress_tick() {
+    progress_advance 1 "$1"
+}
+
 declare -a privilege=()
 
 print_command() {
@@ -89,12 +129,70 @@ install_dependencies() {
     else
         "${privilege[@]}" apt-get update
     fi
+    progress_tick 'Updated package indexes'
+    show_progress 'Updated package indexes'
     printf 'Installing build dependencies...\n'
     install_build_dependencies
+    progress_tick 'Installed build dependencies'
+    show_progress 'Installed build dependencies'
     printf 'Installing desktop dependencies...\n'
     install_desktop_dependencies
+    progress_tick 'Installed desktop dependencies'
+    show_progress 'Installed desktop dependencies'
     printf 'Installing shell tool dependencies...\n'
     install_shell_tool_dependencies
+    progress_tick 'Installed shell tool dependencies'
+    show_progress 'Installed shell tool dependencies'
+}
+
+install_go() {
+    local answer go_archive=go1.27.5.linux-amd64.tar.gz profile_entry
+    profile_entry='export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"'
+
+    if [[ "$dry_run" == true ]]; then
+        printf 'Would prompt to install Go 1.27.5.\n'
+        print_command curl -fLO https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+        print_command sudo rm -rf /usr/local/go
+        print_command sudo tar -C /usr/local -xzf "/tmp/$go_archive"
+        printf 'Would add the Go PATH entry to %s/.profile if missing.\n' "$HOME"
+        return
+    fi
+
+    if [[ ! -r /dev/tty ]]; then
+        printf 'No terminal available; skipping Go installation.\n'
+        return
+    fi
+    read -r -p 'Install Go 1.27.5? [y/N] ' answer </dev/tty || {
+        printf 'Could not read confirmation; skipping Go installation.\n'
+        return
+    }
+    case "$answer" in
+        y|Y|yes|YES|Yes) ;;
+        *) printf 'Skipping Go installation.\n'; return ;;
+    esac
+
+    command -v curl >/dev/null 2>&1 || {
+        printf 'curl is required to install Go.\n' >&2
+        return 1
+    }
+    if (( EUID != 0 )) && ! command -v sudo >/dev/null 2>&1; then
+        printf 'sudo is required to install Go under /usr/local.\n' >&2
+        return 1
+    fi
+
+    (cd /tmp && curl -fLO https://go.dev/dl/go1.27.5.linux-amd64.tar.gz)
+    if (( EUID == 0 )); then
+        rm -rf /usr/local/go
+        tar -C /usr/local -xzf "/tmp/$go_archive"
+    else
+        sudo rm -rf /usr/local/go
+        sudo tar -C /usr/local -xzf "/tmp/$go_archive"
+    fi
+    if [[ ! -f "$HOME/.profile" ]] || ! grep -Fxq "$profile_entry" "$HOME/.profile"; then
+        printf '%s\n' "$profile_entry" >> "$HOME/.profile"
+    fi
+    export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
+    printf 'Installed Go 1.27.5. Start a new shell to use the updated PATH.\n'
 }
 
 backup_dir=
@@ -118,6 +216,13 @@ install_path() {
     local source=$1 destination=$2 child
     if [[ -L "$destination" ]]; then
         if [[ "$(readlink -- "$destination")" == "$source" ]]; then
+            if [[ -d "$source" ]]; then
+                local descendants
+                descendants=$(count_entries "$source")
+                progress_advance "$((descendants + 1))" "Already linked ${destination#"$HOME"/}"
+            else
+                progress_tick "Already linked ${destination#"$HOME"/}"
+            fi
             return
         fi
         backup_existing "$destination"
@@ -134,14 +239,19 @@ install_path() {
         while IFS= read -r -d '' child; do
             install_path "$child" "$destination/${child##*/}"
         done < <(find "$source" -mindepth 1 -maxdepth 1 -print0)
+        progress_tick "Processed ${destination#"$HOME"/}"
     elif [[ "$dry_run" == true ]]; then
         printf 'Would link %s -> %s\n' "$destination" "$source"
+        progress_tick "Planned ${destination#"$HOME"/}"
     elif [[ ! -e "$destination" && ! -L "$destination" ]]; then
         mkdir -p "$(dirname -- "$destination")"
         ln -s "$source" "$destination"
         printf 'Linked %s\n' "$destination"
+        progress_tick "Linked ${destination#"$HOME"/}"
     fi
 }
+
+show_progress 'Starting installation'
 
 if [[ "$install_packages" == true ]]; then
     install_dependencies
@@ -150,6 +260,7 @@ fi
 while IFS= read -r -d '' source; do
     install_path "$source" "$HOME/${source##*/}"
 done < <(find "$script_dir/home" -mindepth 1 -maxdepth 1 -print0)
+show_progress 'Installed home configuration'
 
 if [[ "$dry_run" != true ]]; then
     mkdir -p "$HOME/.config"
@@ -157,12 +268,17 @@ fi
 while IFS= read -r -d '' source; do
     install_path "$source" "$HOME/.config/${source##*/}"
 done < <(find "$script_dir/config" -mindepth 1 -maxdepth 1 -print0)
+show_progress 'Installed application configuration'
+
+install_go
 
 if [[ "$build_suckless" == true ]]; then
     if [[ "$dry_run" == true ]]; then
         printf 'Would prompt for confirmation before installing suckless tools system-wide.\n'
         for program in dmenu dwm st; do
             print_command sudo make -C "$script_dir/suckless/$program" clean install
+            progress_tick "Planned $program installation"
+            show_progress "Planned $program installation"
         done
     else
         if ! command -v sudo >/dev/null 2>&1; then
@@ -182,11 +298,15 @@ if [[ "$build_suckless" == true ]]; then
                 for program in dmenu dwm st; do
                     printf 'Building and installing %s...\n' "$program"
                     sudo make -C "$script_dir/suckless/$program" clean install
+                    progress_tick "Installed $program"
+                    show_progress "Installed $program"
                 done
                 ;;
             *)
                 printf 'Skipping suckless installation.\n'
                 build_suckless=false
+                progress_total=$((progress_total - 3))
+                show_progress 'Skipped suckless installation'
                 ;;
         esac
     fi

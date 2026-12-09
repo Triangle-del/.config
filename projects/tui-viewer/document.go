@@ -1,0 +1,1170 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"crypto/md5"
+	"encoding/json"
+	"fmt"
+	"image"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/gen2brain/go-fitz"
+	"golang.org/x/term"
+)
+
+// Chapter represents a document chapter/section from the ToC.
+type Chapter struct {
+	Title string
+	Page  int // 0-indexed page number in the document
+	Level int // nesting level (1 = top-level)
+}
+
+type DocumentViewer struct {
+	doc            *fitz.Document
+	currentPage    int
+	textPages      []int
+	path           string
+	oldState       *term.State
+	fileType       string    // "pdf" or "epub"
+	tempDir        string    // for storing temporary image files
+	forceMode      string    // "", "text", or "image" - override auto-detection
+	fitMode        string    // "auto", "height", "width"
+	wantBack       bool      // signal to go back to file picker
+	searchQuery    string    // current search query
+	searchHits     []int     // pages with matches
+	searchHitIdx   int       // current index in searchHits
+	scaleFactor    float64   // image scale adjustment (1.0 = default)
+	lastModTime    time.Time // for auto-reload detection
+	cellWidth      float64   // cached cell width in pixels
+	cellHeight     float64   // cached cell height in pixels
+	lastTermCols   int       // last known terminal columns (for change detection)
+	lastTermRows   int       // last known terminal rows (for change detection)
+	fifoPath       string    // path to FIFO for external page jump commands
+	skipClear      bool      // skip screen clear on next display (for smooth reload)
+	htmlPageWidth  int       // virtual page width in points for HTML layout (wider = smaller text)
+	isReflowable   bool      // true for HTML (supports layout adjustment)
+	darkMode       string    // "": off, "smart": HSL invert, "invert": simple RGB invert
+	dualPageMode   string    // "": off, "vertical": stacked, "horizontal": side-by-side, "half": half-page
+	halfPageOffset int       // 0: top half, 1: bottom half (used when dualPageMode == "half")
+	cropTop        float64   // fraction to cut from top edge (0.0–0.45)
+	cropBottom     float64   // fraction to cut from bottom edge
+	cropLeft       float64   // fraction to cut from left edge
+	cropRight      float64   // fraction to cut from right edge
+	chapters       []Chapter // table of contents / chapter list
+	currentChapter int       // index into chapters for current position
+	uzProcess      *exec.Cmd
+	uzIn           io.WriteCloser
+}
+
+func NewDocumentViewer(path string) *DocumentViewer {
+	ext := strings.ToLower(filepath.Ext(path))
+	fileType := strings.TrimPrefix(ext, ".")
+
+	tempDir := filepath.Join(os.TempDir(), fmt.Sprintf("docviewer_%d", time.Now().UnixNano()))
+
+	absPath, _ := filepath.Abs(path)
+	cfg := loadDocConfig(absPath)
+
+	dv := &DocumentViewer{
+		path:          path,
+		fileType:      fileType,
+		tempDir:       tempDir,
+		fitMode:       cfg.FitMode,
+		scaleFactor:   cfg.ScaleFactor,
+		darkMode:      cfg.DarkMode,
+		dualPageMode:  cfg.DualPageMode,
+		forceMode:     cfg.ForceMode,
+		htmlPageWidth: cfg.HTMLPageWidth,
+		cropTop:       cfg.CropTop,
+		cropBottom:    cfg.CropBottom,
+		cropLeft:      cfg.CropLeft,
+		cropRight:     cfg.CropRight,
+		isReflowable:  fileType == "html" || fileType == "htm",
+	}
+
+	return dv
+}
+
+// silenceStderr runs a function while redirecting stderr to /dev/null.
+func silenceStderr(fn func()) {
+	savedStderr, err := syscall.Dup(2)
+	if err != nil {
+		fn()
+		return
+	}
+	defer syscall.Close(savedStderr)
+
+	devNull, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err == nil {
+		defer devNull.Close()
+		syscall.Dup2(int(devNull.Fd()), 2)
+		defer syscall.Dup2(savedStderr, 2)
+	}
+
+	fn()
+}
+
+func (d *DocumentViewer) Open() error {
+	var doc *fitz.Document
+	var err error
+
+	silenceStderr(func() {
+		doc, err = fitz.New(d.path)
+	})
+	if err != nil {
+		return fmt.Errorf("error opening %s: %v", d.fileType, err)
+	}
+	d.doc = doc
+
+	// For reflowable documents (HTML), set the layout with our font size
+	if d.isReflowable {
+		d.applyHTMLLayout()
+	}
+
+	// Store modification time for auto-reload
+	if info, err := os.Stat(d.path); err == nil {
+		d.lastModTime = info.ModTime()
+	}
+
+	d.findContentPages()
+	if len(d.textPages) == 0 {
+		// If no content pages found, try to include all pages as a fallback
+		numPages := d.doc.NumPage()
+		if numPages > 0 {
+			d.textPages = make([]int, numPages)
+			for i := 0; i < numPages; i++ {
+				d.textPages[i] = i
+			}
+		} else {
+			return fmt.Errorf("document has no pages")
+		}
+	}
+
+	return nil
+}
+
+// applyHTMLLayout calls fz_layout_document to set page width for HTML files.
+// Wider page = more text per line = text appears smaller when scaled to terminal.
+func (d *DocumentViewer) applyHTMLLayout() {
+	// Height proportional to width (A4 ratio ~1.414), em=12 (MuPDF default)
+	h := float64(d.htmlPageWidth) * 1.414
+	layoutDocument(d.doc, float64(d.htmlPageWidth), h, 12)
+	d.findContentPages()
+}
+
+// adjustHTMLZoom changes the page width and preserves approximate scroll position.
+func (d *DocumentViewer) adjustHTMLZoom(delta int) {
+	// Remember approximate position as fraction through document
+	frac := 0.0
+	if len(d.textPages) > 1 {
+		frac = float64(d.currentPage) / float64(len(d.textPages)-1)
+	}
+
+	d.htmlPageWidth += delta
+	if d.htmlPageWidth < 200 {
+		d.htmlPageWidth = 200
+	}
+	if d.htmlPageWidth > 3000 {
+		d.htmlPageWidth = 3000
+	}
+
+	d.applyHTMLLayout()
+
+	// Restore approximate position
+	if len(d.textPages) > 1 {
+		d.currentPage = int(frac*float64(len(d.textPages)-1) + 0.5)
+	}
+	if d.currentPage >= len(d.textPages) {
+		d.currentPage = len(d.textPages) - 1
+	}
+	if d.currentPage < 0 {
+		d.currentPage = 0
+	}
+}
+
+func (d *DocumentViewer) findContentPages() {
+	numPages := d.doc.NumPage()
+	d.textPages = make([]int, 0, numPages)
+
+	// Optimization for large documents: if it's likely a scanned book,
+	// don't waste time checking every single page for visual content.
+	// We check the first 10 pages; if they are all images/content,
+	// we just include all subsequent pages.
+	isScanned := false
+	if numPages > 50 {
+		imageCount := 0
+		for i := 0; i < 10 && i < numPages; i++ {
+			text, err := d.doc.Text(i)
+			if err == nil && len(strings.Fields(strings.TrimSpace(text))) >= 3 {
+				continue
+			}
+			if d.pageHasVisualContent(i) {
+				imageCount++
+			}
+		}
+		if imageCount >= 5 {
+			isScanned = true
+		}
+	}
+
+	for i := 0; i < numPages; i++ {
+		if isScanned && i >= 10 {
+			d.textPages = append(d.textPages, i)
+			continue
+		}
+
+		hasContent := false
+		text, err := d.doc.Text(i)
+		if err == nil && len(strings.Fields(strings.TrimSpace(text))) >= 3 {
+			hasContent = true
+		}
+
+		if !hasContent {
+			if rect, err := d.doc.Bound(i); err == nil && rect.Dx() > 50 && rect.Dy() > 50 {
+				if d.pageHasVisualContent(i) {
+					hasContent = true
+				}
+			}
+		}
+
+		if hasContent {
+			d.textPages = append(d.textPages, i)
+		}
+	}
+}
+
+func (d *DocumentViewer) pageHasVisualContent(pageNum int) bool {
+	img, err := d.doc.Image(pageNum)
+	if err != nil {
+		return false
+	}
+
+	bounds := img.Bounds()
+	if bounds.Dx() < 50 || bounds.Dy() < 50 {
+		return false
+	}
+
+	return d.hasNonBlankContent(img)
+}
+
+func (d *DocumentViewer) hasNonBlankContent(img image.Image) bool {
+	bounds := img.Bounds()
+
+	sampleRate := 10
+	nonWhiteThreshold := 20
+	whiteThreshold := uint8(240)
+
+	nonWhitePixels := 0
+	sampledPixels := 0
+
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += sampleRate {
+		for x := bounds.Min.X; x < bounds.Max.X; x += sampleRate {
+			sampledPixels++
+
+			c := img.At(x, y)
+			r, g, b, a := c.RGBA()
+
+			r8 := uint8(r >> 8)
+			g8 := uint8(g >> 8)
+			b8 := uint8(b >> 8)
+			a8 := uint8(a >> 8)
+
+			if a8 < 10 {
+				continue
+			}
+
+			if r8 < whiteThreshold || g8 < whiteThreshold || b8 < whiteThreshold {
+				nonWhitePixels++
+
+				if nonWhitePixels >= nonWhiteThreshold {
+					return true
+				}
+			}
+		}
+	}
+
+	colorVariance := d.checkColorVariance(img)
+	if colorVariance > 100 {
+		return true
+	}
+
+	return nonWhitePixels >= nonWhiteThreshold
+}
+
+func (d *DocumentViewer) checkColorVariance(img image.Image) float64 {
+	bounds := img.Bounds()
+
+	sampleRate := 20
+	var rSum, gSum, bSum uint64
+	var rSumSq, gSumSq, bSumSq uint64
+	sampleCount := 0
+
+	for y := bounds.Min.Y; y < bounds.Max.Y; y += sampleRate {
+		for x := bounds.Min.X; x < bounds.Max.X; x += sampleRate {
+			c := img.At(x, y)
+			r, g, b, a := c.RGBA()
+
+			if uint8(a>>8) < 10 {
+				continue
+			}
+
+			r8 := uint8(r >> 8)
+			g8 := uint8(g >> 8)
+			b8 := uint8(b >> 8)
+
+			rSum += uint64(r8)
+			gSum += uint64(g8)
+			bSum += uint64(b8)
+
+			rSumSq += uint64(r8) * uint64(r8)
+			gSumSq += uint64(g8) * uint64(g8)
+			bSumSq += uint64(b8) * uint64(b8)
+
+			sampleCount++
+		}
+	}
+
+	if sampleCount < 10 {
+		return 0
+	}
+
+	rMean := float64(rSum) / float64(sampleCount)
+	gMean := float64(gSum) / float64(sampleCount)
+	bMean := float64(bSum) / float64(sampleCount)
+
+	rVar := float64(rSumSq)/float64(sampleCount) - rMean*rMean
+	gVar := float64(gSumSq)/float64(sampleCount) - gMean*gMean
+	bVar := float64(bSumSq)/float64(sampleCount) - bMean*bMean
+
+	return rVar + gVar + bVar
+}
+
+func (d *DocumentViewer) Run() bool {
+	defer d.doc.Close()
+	defer d.cleanup()
+	defer d.saveConfig()
+
+	// Cache cell size before entering raw mode (for Kitty query)
+	d.cellWidth, d.cellHeight = d.detectCellSize()
+
+	oldState, err := d.setRawMode()
+	if err != nil {
+		fmt.Printf("Error setting raw mode: %v\n", err)
+		return false
+	}
+	defer d.restoreTerminal(oldState)
+	fmt.Print("\033[?25l")
+	defer fmt.Print("\033[?25h") // Show cursor on exit
+
+	d.currentPage = 0
+
+	// Channel for input from goroutine
+	inputChan := make(chan KeyEvent, 1)
+	stopChan := make(chan struct{})
+	defer close(stopChan)
+
+	// Channel for external page jump commands via FIFO
+	pageChan := make(chan int, 1)
+
+	// Set up FIFO for external control
+	d.setupFIFO()
+	defer d.cleanupFIFO()
+
+	// FIFO listener goroutine
+	go d.fifoListener(pageChan, stopChan)
+
+	// Input reader goroutine
+	go func() {
+		reader := bufio.NewReader(os.Stdin)
+		for {
+			key := d.readKey(reader)
+			select {
+			case <-stopChan:
+				return
+			case inputChan <- key:
+			}
+		}
+	}()
+
+	// Ticker for file change checking
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+
+	d.displayCurrentPage()
+
+	for {
+		// Wait for input, page jump, or reload tick
+		select {
+		case key := <-inputChan:
+			action := d.handleInput(key)
+			if action == 1 {
+				fmt.Print("\033[2J\033[H")
+				return d.wantBack
+			}
+			switch action {
+			case -1:
+				d.startSearch(inputChan)
+			case -2:
+				d.goToPage(inputChan)
+			case -3:
+				d.showHelp(inputChan)
+			case -4:
+				d.showDebugInfo(inputChan)
+			case -5:
+				d.showChapterList(inputChan)
+			}
+			d.displayCurrentPage()
+
+		case page := <-pageChan:
+			d.jumpToPage(page)
+			d.displayCurrentPage()
+		case <-ticker.C:
+			if d.checkAndReload() {
+				d.displayCurrentPage()
+			}
+		}
+	}
+}
+
+func (d *DocumentViewer) cleanup() {
+	d.clearUeberzug()
+	if d.uzIn != nil {
+		d.uzIn.Close()
+	}
+	if d.uzProcess != nil {
+		d.uzProcess.Process.Kill()
+	}
+	if d.tempDir != "" {
+		os.RemoveAll(d.tempDir)
+	}
+}
+
+func (d *DocumentViewer) setupFIFO() {
+	// Create control file path based on absolute PDF path hash
+	absPath, _ := filepath.Abs(d.path)
+	hash := md5.Sum([]byte(absPath))
+	d.fifoPath = fmt.Sprintf("/tmp/docviewer_%x.ctrl", hash[:8])
+
+	// Remove existing file if present
+	os.Remove(d.fifoPath)
+}
+
+func (d *DocumentViewer) cleanupFIFO() {
+	if d.fifoPath != "" {
+		os.Remove(d.fifoPath)
+	}
+}
+
+func (d *DocumentViewer) fifoListener(pageChan chan<- int, stopChan <-chan struct{}) {
+	var lastMod time.Time
+
+	for {
+		select {
+		case <-stopChan:
+			return
+		default:
+		}
+
+		// Check if control file exists and was modified
+		info, err := os.Stat(d.fifoPath)
+		if err != nil {
+			time.Sleep(100 * time.Millisecond)
+			continue
+		}
+
+		if info.ModTime().After(lastMod) {
+			lastMod = info.ModTime()
+
+			data, err := os.ReadFile(d.fifoPath)
+			if err == nil {
+				line := strings.TrimSpace(string(data))
+				if page, err := strconv.Atoi(line); err == nil && page >= 1 {
+					select {
+					case pageChan <- page:
+					default:
+					}
+				}
+			}
+		}
+
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (d *DocumentViewer) jumpToPage(page int) {
+	// page is 1-indexed from external command
+	// Find the index in textPages that corresponds to this PDF page
+	targetPdfPage := page - 1 // Convert to 0-indexed PDF page
+
+	// First try exact match
+	for i, pdfPage := range d.textPages {
+		if pdfPage == targetPdfPage {
+			d.currentPage = i
+			return
+		}
+	}
+
+	// If exact page not in textPages, find closest page
+	for i, pdfPage := range d.textPages {
+		if pdfPage >= targetPdfPage {
+			d.currentPage = i
+			return
+		}
+	}
+
+	// If target is beyond all pages, go to last
+	if len(d.textPages) > 0 {
+		d.currentPage = len(d.textPages) - 1
+	}
+}
+
+func (d *DocumentViewer) checkAndReload() bool {
+	info, err := os.Stat(d.path)
+	if err != nil {
+		return false
+	}
+
+	if info.ModTime().After(d.lastModTime) {
+		// Update lastModTime immediately to avoid repeated attempts
+		d.lastModTime = info.ModTime()
+
+		// Wait for file to stabilize (not still being written)
+		lastSize := info.Size()
+		for i := 0; i < 5; i++ {
+			time.Sleep(100 * time.Millisecond)
+			newInfo, err := os.Stat(d.path)
+			if err != nil {
+				return false
+			}
+			if newInfo.Size() == lastSize && newInfo.Size() > 0 {
+				break
+			}
+			lastSize = newInfo.Size()
+		}
+
+		// Suppress stderr during document open
+		savedPage := d.currentPage
+		var doc *fitz.Document
+		var openErr error
+
+		silenceStderr(func() {
+			doc, openErr = fitz.New(d.path)
+		})
+
+		if openErr != nil {
+			return false
+		}
+
+		// Check if new doc has valid pages before switching
+		oldDoc := d.doc
+		oldPages := d.textPages
+		oldPage := d.currentPage
+
+		d.doc = doc
+		silenceStderr(func() {
+			if d.isReflowable {
+				d.applyHTMLLayout()
+			} else {
+				d.findContentPages()
+			}
+		})
+
+		if len(d.textPages) == 0 {
+			// New doc is invalid/corrupted, keep old one
+			d.doc = oldDoc
+			d.textPages = oldPages
+			d.currentPage = oldPage
+			doc.Close()
+			return false
+		}
+
+		// New doc is good, close old one
+		oldDoc.Close()
+
+		// Restore page position (clamp to valid range)
+		if savedPage >= len(d.textPages) {
+			savedPage = len(d.textPages) - 1
+		}
+		if savedPage < 0 {
+			savedPage = 0
+		}
+		d.currentPage = savedPage
+		d.skipClear = true // Skip screen clear to avoid blink on reload
+		return true
+	}
+	return false
+}
+
+// handleInput returns: 0 = continue, 1 = quit, -1 = search, -2 = goto page, -5 = chapter list
+func (d *DocumentViewer) handleInput(key KeyEvent) int {
+	if key.Type == KeyRune {
+		switch key.Rune {
+		case 'q':
+			return 1
+		case 'b':
+			d.wantBack = true
+			return 1
+		case 'j', ' ':
+			if d.dualPageMode == "half" {
+				if d.halfPageOffset == 0 {
+					d.halfPageOffset = 1
+				} else {
+					d.halfPageOffset = 0
+					if d.currentPage < len(d.textPages)-1 {
+						d.currentPage++
+					}
+				}
+			} else if d.currentPage < len(d.textPages)-1 {
+				d.currentPage++
+			}
+		case 'k':
+			if d.dualPageMode == "half" {
+				if d.halfPageOffset == 1 {
+					d.halfPageOffset = 0
+				} else {
+					d.halfPageOffset = 1
+					if d.currentPage > 0 {
+						d.currentPage--
+					}
+				}
+			} else if d.currentPage > 0 {
+				d.currentPage--
+			}
+		case 'g':
+			return -2 // signal: go to page
+		case 'c':
+			return -5 // signal: show chapter list
+		case '>':
+			d.nextChapter()
+		case '<':
+			d.prevChapter()
+		case 'h', '?':
+			return -3 // signal: show help
+		case 't':
+			d.toggleViewMode()
+		case 'f':
+			switch d.fitMode {
+			case "height":
+				d.fitMode = "width"
+			case "width":
+				d.fitMode = "auto"
+			default:
+				d.fitMode = "height"
+			}
+		case '/':
+			return -1 // signal: start search
+		case 'n':
+			d.nextSearchHit()
+		case 'N':
+			d.prevSearchHit()
+		case '+', '=':
+			if d.isReflowable {
+				// Narrower page = larger text
+				d.adjustHTMLZoom(-100)
+			} else {
+				d.scaleFactor += 0.1
+				if d.scaleFactor > 2.0 {
+					d.scaleFactor = 2.0
+				}
+			}
+		case '-', '_':
+			if d.isReflowable {
+				// Wider page = smaller text
+				d.adjustHTMLZoom(100)
+			} else {
+				d.scaleFactor -= 0.1
+				if d.scaleFactor < 0.1 {
+					d.scaleFactor = 0.1
+				}
+			}
+		case 'r':
+			// Refresh cell size (useful after resolution/monitor change)
+			d.refreshCellSize()
+		case 'S':
+			d.openInExternalApp("Skim")
+		case 'P':
+			d.openInExternalApp("Preview")
+		case 'O':
+			absPath, _ := filepath.Abs(d.path)
+			exec.Command("open", "-R", absPath).Start()
+		case 'i':
+			if d.darkMode == "smart" {
+				d.darkMode = ""
+			} else {
+				d.darkMode = "smart"
+			}
+		case 'D':
+			if d.darkMode == "invert" {
+				d.darkMode = ""
+			} else {
+				d.darkMode = "invert"
+			}
+		case 'd':
+			// Debug: show detected dimensions
+			return -4 // signal: show debug info
+		case '2':
+			switch d.dualPageMode {
+			case "":
+				d.dualPageMode = "vertical"
+			case "vertical":
+				d.dualPageMode = "horizontal"
+			case "horizontal":
+				d.dualPageMode = "half"
+				d.halfPageOffset = 0
+			default:
+				d.dualPageMode = ""
+			}
+		case 'J': // Shift+Down/Right: jump 2 pages (in dual mode)
+			if d.dualPageMode != "" {
+				if d.currentPage < len(d.textPages)-2 {
+					d.currentPage += 2
+				} else if d.currentPage < len(d.textPages)-1 {
+					d.currentPage = len(d.textPages) - 1
+				}
+			}
+		case 'K': // Shift+Up/Left: jump back 2 pages (in dual mode)
+			if d.dualPageMode != "" {
+				if d.currentPage >= 2 {
+					d.currentPage -= 2
+				} else {
+					d.currentPage = 0
+				}
+			}
+		case '{': // shift+[ — cut more from top
+			d.cropTop = min(d.cropTop+0.02, 0.45)
+		case '}': // shift+] — cut more from bottom
+			d.cropBottom = min(d.cropBottom+0.02, 0.45)
+		case '[': // cut more from left
+			d.cropLeft = min(d.cropLeft+0.02, 0.45)
+		case ']': // cut more from right
+			d.cropRight = min(d.cropRight+0.02, 0.45)
+		case '\\': // backslash — reset all crops
+			d.cropTop, d.cropBottom, d.cropLeft, d.cropRight = 0, 0, 0, 0
+		}
+	} else {
+		switch key.Type {
+		case KeyUp:
+			// Handle like 'k'
+			if d.dualPageMode == "half" {
+				if d.halfPageOffset == 1 {
+					d.halfPageOffset = 0
+				} else {
+					d.halfPageOffset = 1
+					if d.currentPage > 0 {
+						d.currentPage--
+					}
+				}
+			} else if d.currentPage > 0 {
+				d.currentPage--
+			}
+		case KeyDown:
+			// Handle like 'j'
+			if d.dualPageMode == "half" {
+				if d.halfPageOffset == 0 {
+					d.halfPageOffset = 1
+				} else {
+					d.halfPageOffset = 0
+					if d.currentPage < len(d.textPages)-1 {
+						d.currentPage++
+					}
+				}
+			} else if d.currentPage < len(d.textPages)-1 {
+				d.currentPage++
+			}
+		case KeyLeft:
+			// Handle like 'k'
+			if d.currentPage > 0 {
+				d.currentPage--
+			}
+		case KeyRight:
+			if d.currentPage < len(d.textPages)-1 {
+				d.currentPage++
+			}
+		case KeyCtrlP:
+			if d.searchQuery != "" {
+				d.prevSearchHit()
+			} else if d.currentPage > 0 {
+				d.currentPage--
+			}
+		case KeyCtrlN:
+			if d.searchQuery != "" {
+				d.nextSearchHit()
+			} else if d.currentPage < len(d.textPages)-1 {
+				d.currentPage++
+			}
+		case KeyShiftUp, KeyShiftLeft:
+
+			if d.dualPageMode != "" {
+				if d.currentPage >= 2 {
+					d.currentPage -= 2
+				} else {
+					d.currentPage = 0
+				}
+			}
+		case KeyShiftDown, KeyShiftRight:
+			if d.dualPageMode != "" {
+				if d.currentPage < len(d.textPages)-2 {
+					d.currentPage += 2
+				} else if d.currentPage < len(d.textPages)-1 {
+					d.currentPage = len(d.textPages) - 1
+				}
+			}
+		}
+	}
+	return 0
+}
+
+func (d *DocumentViewer) openInExternalApp(appName string) {
+	absPath, _ := filepath.Abs(d.path)
+	page := d.currentPage + 1 // convert 0-indexed to 1-indexed
+	switch appName {
+	case "Skim":
+		// Revert (reload) if already open, then open and navigate to page
+		script := fmt.Sprintf(`
+set theFile to POSIX file "%s"
+tell application "Skim"
+  set theDocs to get documents whose path is (get POSIX path of theFile)
+  if (count of theDocs) > 0 then
+    try
+      revert theDocs
+    end try
+  end if
+  open theFile
+  set index of current page of document 1 to %d
+end tell
+`, absPath, page)
+		go exec.Command("osascript", "-e", script).Run()
+	case "Preview":
+		exec.Command("open", "-a", appName, absPath).Start()
+	}
+}
+
+func (d *DocumentViewer) startSearch(inputChan <-chan KeyEvent) {
+	_, rows := d.getTerminalSize()
+	fmt.Printf("\033[%d;1H\033[K", rows)
+	fmt.Print("\033[?25h")
+	fmt.Print("Search: ")
+
+	var query []rune
+	for {
+		key := <-inputChan
+		if key.Type == KeyRune {
+			query = append(query, key.Rune)
+			fmt.Printf("%c", key.Rune)
+		} else {
+			switch key.Type {
+			case KeyEnter:
+				goto done
+			case KeyEsc:
+				fmt.Print("\033[?25l")
+				return
+			case KeyBackspace:
+				if len(query) > 0 {
+					query = query[:len(query)-1]
+					fmt.Printf("\033[%d;1H\033[K", rows)
+					fmt.Printf("Search: %s", string(query))
+				}
+			}
+		}
+	}
+done:
+	fmt.Print("\033[?25l")
+	queryStr := strings.TrimSpace(string(query))
+
+	if queryStr == "" {
+		d.searchQuery = ""
+		d.searchHits = nil
+		return
+	}
+
+	d.searchQuery = strings.ToLower(queryStr)
+	d.searchHits = nil
+	d.searchHitIdx = 0
+
+	// Search all pages
+	for _, pageNum := range d.textPages {
+		text, err := d.doc.Text(pageNum)
+		if err == nil && strings.Contains(strings.ToLower(text), d.searchQuery) {
+			d.searchHits = append(d.searchHits, pageNum)
+		}
+	}
+
+	if len(d.searchHits) > 0 {
+		// Jump to first hit
+		for i, p := range d.textPages {
+			if p == d.searchHits[0] {
+				d.currentPage = i
+				break
+			}
+		}
+	}
+}
+
+func (d *DocumentViewer) nextSearchHit() {
+	if len(d.searchHits) == 0 {
+		return
+	}
+	d.searchHitIdx = (d.searchHitIdx + 1) % len(d.searchHits)
+	targetPage := d.searchHits[d.searchHitIdx]
+	for i, p := range d.textPages {
+		if p == targetPage {
+			d.currentPage = i
+			break
+		}
+	}
+}
+
+func (d *DocumentViewer) prevSearchHit() {
+	if len(d.searchHits) == 0 {
+		return
+	}
+	d.searchHitIdx--
+	if d.searchHitIdx < 0 {
+		d.searchHitIdx = len(d.searchHits) - 1
+	}
+	targetPage := d.searchHits[d.searchHitIdx]
+	for i, p := range d.textPages {
+		if p == targetPage {
+			d.currentPage = i
+			break
+		}
+	}
+}
+
+func (d *DocumentViewer) toggleViewMode() {
+	oldMode := d.forceMode
+	switch d.forceMode {
+	case "":
+		d.forceMode = "text"
+	case "text":
+		d.forceMode = "image"
+	case "image":
+		d.forceMode = ""
+	}
+
+	// For scanned documents where Auto and Image mode look identical,
+	// ensure the toggle always moves to a visually different state if possible.
+	// If we were in Auto (which detected Image) and we move to Text (which is empty),
+	// that's a clear change. But moving from Image back to Auto might look like no change.
+
+	if oldMode != d.forceMode {
+		d.skipClear = false // Force a full redraw on mode change
+	}
+}
+
+// loadChapters extracts the table of contents from the document.
+func (d *DocumentViewer) loadChapters() {
+	// 1. Try mutool if available (it's often more robust at repairing broken outlines)
+	if ch, err := d.loadChaptersWithMutool(); err == nil && len(ch) > 0 {
+		d.chapters = ch
+		return
+	}
+
+	// 2. Try using ourselves as a subprocess to isolate potential C-level crashes
+	if ch, err := d.loadChaptersWithSubprocess(); err == nil && len(ch) > 0 {
+		d.chapters = ch
+		return
+	}
+
+	d.chapters = nil
+}
+
+func (d *DocumentViewer) loadChaptersWithSubprocess() ([]Chapter, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+
+	absPath, _ := filepath.Abs(d.path)
+	cmd := exec.Command(exe, "--extract-toc", absPath)
+
+	// Set a timeout to prevent hanging on extremely complex/infinite trees
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd = exec.CommandContext(ctx, exe, "--extract-toc", absPath)
+
+	var stdout strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = nil // Suppress stderr
+
+	err = cmd.Run()
+	if err != nil {
+		return nil, err
+	}
+
+	var chapters []Chapter
+	err = json.Unmarshal([]byte(stdout.String()), &chapters)
+	if err != nil {
+		return nil, err
+	}
+
+	return chapters, nil
+}
+
+func (d *DocumentViewer) loadChaptersWithMutool() ([]Chapter, error) {
+	if _, err := exec.LookPath("mutool"); err != nil {
+		return nil, err
+	}
+
+	absPath, _ := filepath.Abs(d.path)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "mutool", "show", absPath, "outline")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+
+	lines := strings.Split(string(out), "\n")
+	var chapters []Chapter
+	for _, line := range lines {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "warning:") {
+			continue
+		}
+
+		// mutool outline format:
+		// |	"Title"	#page=N&view=Fit
+		// The number of '|' indicates depth/level.
+		level := strings.Count(line, "|")
+
+		// Extract title and page
+		parts := strings.Split(line, "\t")
+		if len(parts) < 3 {
+			continue
+		}
+
+		title := strings.Trim(parts[1], "\"")
+		pagePart := parts[2]
+
+		pageNum := 0
+		if idx := strings.Index(pagePart, "page="); idx != -1 {
+			rest := pagePart[idx+5:]
+			if endIdx := strings.IndexAny(rest, "& "); endIdx != -1 {
+				rest = rest[:endIdx]
+			}
+			pageNum, _ = strconv.Atoi(rest)
+		}
+
+		if pageNum > 0 {
+			chapters = append(chapters, Chapter{
+				Title: title,
+				Page:  pageNum - 1, // mutool uses 1-based page numbers
+				Level: level,
+			})
+		}
+	}
+
+	return chapters, nil
+}
+
+// updateCurrentChapter sets currentChapter based on current page position.
+func (d *DocumentViewer) updateCurrentChapter() {
+	if len(d.chapters) == 0 {
+		return
+	}
+	actualPage := d.textPages[d.currentPage]
+	d.currentChapter = 0
+	for i, ch := range d.chapters {
+		if ch.Page <= actualPage {
+			d.currentChapter = i
+		} else {
+			break
+		}
+	}
+}
+
+// nextChapter jumps to the start of the next chapter.
+func (d *DocumentViewer) nextChapter() {
+	if len(d.chapters) == 0 {
+		return
+	}
+	d.updateCurrentChapter()
+	if d.currentChapter < len(d.chapters)-1 {
+		d.currentChapter++
+		d.goToChapterPage(d.chapters[d.currentChapter].Page)
+	}
+}
+
+// prevChapter jumps to the start of the previous chapter.
+func (d *DocumentViewer) prevChapter() {
+	if len(d.chapters) == 0 {
+		return
+	}
+	d.updateCurrentChapter()
+	if d.currentChapter > 0 {
+		d.currentChapter--
+		d.goToChapterPage(d.chapters[d.currentChapter].Page)
+	}
+}
+
+// goToChapterPage navigates to a 0-indexed document page, finding the closest
+// entry in textPages.
+func (d *DocumentViewer) goToChapterPage(targetPage int) {
+	// Exact match first
+	for i, p := range d.textPages {
+		if p == targetPage {
+			d.currentPage = i
+			return
+		}
+	}
+	// Closest page at or after target
+	for i, p := range d.textPages {
+		if p >= targetPage {
+			d.currentPage = i
+			return
+		}
+	}
+	// Beyond all pages — go to last
+	if len(d.textPages) > 0 {
+		d.currentPage = len(d.textPages) - 1
+	}
+}
+
+func (d *DocumentViewer) goToPage(inputChan <-chan KeyEvent) {
+	_, rows := d.getTerminalSize()
+	fmt.Printf("\033[%d;1H\033[K", rows)
+	fmt.Print("\033[?25h")
+	fmt.Printf("Go to page (1-%d): ", len(d.textPages))
+
+	var input []rune
+	for {
+		key := <-inputChan
+		if key.Type == KeyRune {
+			if key.Rune >= '0' && key.Rune <= '9' {
+				input = append(input, key.Rune)
+				fmt.Printf("%c", key.Rune)
+			}
+		} else {
+			switch key.Type {
+			case KeyEnter:
+				goto done
+			case KeyEsc:
+				fmt.Print("\033[?25l")
+				return
+			case KeyBackspace:
+				if len(input) > 0 {
+					input = input[:len(input)-1]
+					fmt.Printf("\033[%d;1H\033[K", rows)
+					fmt.Printf("Go to page (1-%d): %s", len(d.textPages), string(input))
+				}
+			}
+		}
+	}
+done:
+	fmt.Print("\033[?25l")
+	var num int
+	if _, err := fmt.Sscanf(string(input), "%d", &num); err == nil {
+		if num >= 1 && num <= len(d.textPages) {
+			d.currentPage = num - 1
+		}
+	}
+}
