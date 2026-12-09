@@ -1,6 +1,7 @@
 # Dotfiles
 
 Extremely minimal setup with customized suckless sources.
+Built for dwm + Linux Mint.
 
 ## Layout
 
