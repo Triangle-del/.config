@@ -1,0 +1,5 @@
+*.o
+/suckless/dmenu/dmenu
+/suckless/dmenu/stest
+/suckless/dwm/dwm
+/suckless/simple_terminal/st
