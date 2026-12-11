@@ -24,11 +24,11 @@
 (setq doom-font (font-spec :family "Iosevka Nerd Font Mono" :size 16 :weight 'semi-light)
      doom-variable-pitch-font (font-spec :family "Iosevka Nerd Font Mono" :size 17))
 
-;; Keep Emacs frames at 94% opacity.
-(add-to-list 'default-frame-alist '(alpha . 94))
-(add-to-list 'initial-frame-alist '(alpha . 94))
-(add-to-list 'default-frame-alist '(alpha-background . 94))
-(add-to-list 'initial-frame-alist '(alpha-background . 94))
+;; Keep Emacs frames at 97% opacity.
+(add-to-list 'default-frame-alist '(alpha . 97))
+(add-to-list 'initial-frame-alist '(alpha . 97))
+(add-to-list 'default-frame-alist '(alpha-background . 97))
+(add-to-list 'initial-frame-alist '(alpha-background . 97))
 
 ;; If you or Emacs can't find your font, use 'M-x describe-font' to look them
 ;; up, `M-x eval-region' to execute elisp code, and 'M-x doom/reload-font' to
@@ -38,7 +38,7 @@
 ;; There are two ways to load a theme. Both assume the theme is installed and
 ;; available. You can either set `doom-theme' or manually load a theme with the
 ;; `load-theme' function. This is the default:
-(setq doom-theme 'doom-gruvbox)
+(setq doom-theme 'doom-tomorrow-night)
 ;; Specify both a dark and light theme, like so and Doom will choose which one
 ;; to load based on your system light/dark setting:
 ;;

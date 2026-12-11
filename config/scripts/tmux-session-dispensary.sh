@@ -255,8 +255,9 @@ else
                     --layout=reverse \
                     --info=hidden \
                     --prompt='tmux directory > ' \
-                    --header='Type a path and press Ctrl-O to use it directly' \
+                    --header='Type a path; Ctrl-O uses it directly, Alt-C creates it' \
                     --scheme=path \
+                    --bind="alt-c:become(bash $script_path_escaped -c -- {q})" \
                     --bind="ctrl-o:become(bash $script_path_escaped -- {q})"
         ) || fzf_status=$?
     fi

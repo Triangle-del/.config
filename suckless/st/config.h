@@ -1,4 +1,5 @@
 /* See LICENSE file for copyright and license details. */
+#include "../theme.h"
 
 /*
  * appearance
@@ -97,32 +98,32 @@ unsigned int tabspaces = 8; /* must be > 0 */
 /* Terminal colors (16 first used in escape sequence) */
 static const char *colorname[] = {
 	/* 8 normal colors */
-	"#282828",
-	"#CC241D",
-	"#98971A",
-	"#D79921",
-	"#458588",
-	"#B16286",
-	"#689D6A",
-	"#A89984",
+	THEME_ANSI0,
+	THEME_ANSI1,
+	THEME_ANSI2,
+	THEME_ANSI3,
+	THEME_ANSI4,
+	THEME_ANSI5,
+	THEME_ANSI6,
+	THEME_ANSI7,
 
 	/* 8 bright colors */
-	"#928374",
-	"#FB4934",
-	"#B8BB26",
-	"#FABD2F",
-	"#83A598",
-	"#D3869B",
-	"#8EC07C",
-	"#EBDBB2",
+	THEME_ANSI8,
+	THEME_ANSI9,
+	THEME_ANSI10,
+	THEME_ANSI11,
+	THEME_ANSI12,
+	THEME_ANSI13,
+	THEME_ANSI14,
+	THEME_ANSI15,
 
 	[255] = 0,
 
 	/* more colors can be added after 255 to use with DefaultXX */
-	"#EBDBB2",
-	"#282828",
-	"#EBDBB2", /* default foreground colour */
-	"#282828", /* default background colour */
+	THEME_TEXT,
+	THEME_BASE,
+	THEME_TEXT, /* default foreground colour */
+	THEME_BASE, /* default background colour */
 };
 
 

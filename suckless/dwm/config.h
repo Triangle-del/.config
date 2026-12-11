@@ -1,6 +1,7 @@
 /* See LICENSE file for copyright and license details. */
 
 #include <X11/XF86keysym.h>
+#include "../theme.h"
 
 /* appearance */
 static const unsigned int borderpx = 2; /* border pixel of windows */
@@ -9,19 +10,19 @@ static const int showbar = 1;           /* 0 means no bar */
 static const int topbar = 1;            /* 0 means bottom bar */
 static const char *fonts[] = {"monospace:size=10"};
 static const char dmenufont[] = "monospace:size=10";
-static const char col_gray1[] = "#282828"; /* dark0 */
-static const char col_gray2[] = "#3C3836"; /* dark1 */
-static const char col_gray3[] = "#EBDBB2"; /* light1 */
-static const char col_gray4[] = "#928374"; /* gray */
-static const char col_gray5[] = "#504945"; /* dark2 */
-static const char col_cyan[]   = "#8EC07C"; /* bright aqua */
-static const char col_aqua_dark[] = "#689D6A"; /* dark aqua */
-static const char col_red[]    = "#FB4934"; /* bright red */
-static const char col_yellow[] = "#FABD2F"; /* bright yellow */
-static const char col_blue[]   = "#83A598"; /* bright blue */
-static const char col_purple[] = "#D3869B"; /* bright purple */
-static const char col_aqua[]   = "#8EC07C"; /* bright aqua */
-static const char col_orange[] = "#FE8019"; /* bright orange */
+static const char col_gray1[] = THEME_BASE;
+static const char col_gray2[] = THEME_SURFACE;
+static const char col_gray3[] = THEME_TEXT;
+static const char col_gray4[] = THEME_MUTED;
+static const char col_gray5[] = THEME_SELECTED_BG;
+static const char col_cyan[] = THEME_FOAM;
+static const char col_aqua_dark[] = THEME_ACTIVE_BORDER;
+static const char col_red[] = THEME_LOVE;
+static const char col_yellow[] = THEME_GOLD;
+static const char col_blue[] = THEME_PINE;
+static const char col_purple[] = THEME_IRIS;
+static const char col_aqua[] = THEME_FOAM;
+static const char col_orange[] = THEME_ROSE;
 static const char *colors[][3] = {
 /*               fg         bg         border   */
 [SchemeNorm] = { col_gray3, col_gray1, col_gray2 },
