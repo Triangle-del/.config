@@ -70,6 +70,25 @@ DIRS=(
     "$HOME/Downloads"
 )
 
+list_directories() {
+    local directory candidate
+    for directory in "${DIRS[@]}"; do
+        [[ -d "$directory" ]] || continue
+        while IFS= read -r -d '' candidate; do
+            if [[ "$candidate" == "$HOME/"* ]]; then
+                printf '%s\n' "${candidate#"$HOME"/}"
+            else
+                printf '%s\n' "$candidate"
+            fi
+        done < <(find "$directory" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -print0)
+    done | sort -u
+}
+
+if [[ "${1:-}" == "--list" ]]; then
+    list_directories
+    exit $?
+fi
+
 if [[ "${1:-}" == "--_create-suggestions" ]]; then
     query=${2:-}
     [[ -n "$query" ]] || exit 0

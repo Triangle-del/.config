@@ -69,7 +69,7 @@ function EwSquishIt(color)
     end
 end
 
-EwSquishIt("retrobox")
+EwSquishIt("rose-pine")
 
 vim.api.nvim_create_autocmd("LspAttach", { callback = function(ev) local client = vim.lsp.get_client_by_id(ev.data.client_id); if client then vim.api.nvim_buf_set_option(ev.buf, "omnifunc", "v:lua.vim.lsp.omnifunc"); if client:supports_method("textDocument/completion") then vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = true }) end end end })
 vim.lsp.enable({ "ruff", "marksman", "tinymist", }) -- "clangd"

@@ -1,4 +1,4 @@
-alias cc="gcc -Wall -Wextra -pedantic " # -std=c99
+alias cc="gcc -Wall -Wextra -std=c99 -pedantic "
 alias v="vi"
 alias ci="copilot"
 alias crawl="wget --recursive --page-requisites --adjust-extension --convert-links"

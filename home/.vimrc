@@ -96,7 +96,8 @@ nnoremap <leader>p :r !xclip -o -selection clipboard<CR>
 nnoremap <leader>P :-1r !xclip -o -selection clipboard<CR>
 vnoremap <leader>p "_d:r !xclip -o -selection clipboard<CR>
 
-colorscheme desert
-colorscheme retrobox
+"colorscheme desert
+"colorscheme retrobox
+colorscheme rosepine
 highlight Normal guibg=NONE ctermbg=NONE
 highlight SignColumn guibg=NONE ctermbg=NONE
