@@ -25,3 +25,5 @@ Run `~/.config/scripts/update-dotfiles.sh` after changing the selected configs
 or suckless sources to refresh this snapshot. The updater stays in `~/.config`
 and is not copied into this repository. Review the result with `git status`;
 the script does not stage or commit changes.
+
+## Notes
