@@ -1,6 +1,25 @@
 # /bin/sh
 
-setxkbmap -option caps:escape
+run_nonfatal() {
+    if "$@"; then
+        return 0
+    else
+        status=$?
+        printf 'xprofile: command failed (exit %s):' "$status" >&2
+        printf ' %s' "$@" >&2
+        printf '\n' >&2
+    fi
+    return 0
+}
+
+run_nonfatal setxkbmap -option caps:escape
+if [ -f "$HOME/.Xresources" ]; then
+	xrdb -merge "$HOME/.Xresources"
+fi
 picom --config "$HOME/.config/picom/picom.conf" &
 "$HOME/.config/scripts/dwm-status.sh" &
-"$HOME/.config/scripts/random-wallpaper.sh" -s
+
+wallpaper_script="$HOME/.config/scripts/random-wallpaper.sh"
+if ! "$wallpaper_script" -s; then
+    run_nonfatal "$wallpaper_script"
+fi

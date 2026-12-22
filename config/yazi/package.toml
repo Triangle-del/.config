@@ -1,0 +1,9 @@
+[[plugin.deps]]
+use = "yazi-rs/plugins:toggle-pane"
+rev = "8cd50c6"
+hash = "15e5b67a241172cbb86b8fbf9e63692"
+
+[[flavor.deps]]
+use = "gosxrgxx/flexoki-dark"
+rev = "25d28ce"
+hash = "8e6dd7e42a127173e4535993d3e0e393"

@@ -3,7 +3,7 @@
 #define SUCKLESS_THEME_ROSE_PINE 2
 
 /* Change this one value to switch all three programs. */
-#define SUCKLESS_THEME SUCKLESS_THEME_ROSE_PINE
+#define SUCKLESS_THEME SUCKLESS_THEME_GRUVBOX
 
 #if SUCKLESS_THEME == SUCKLESS_THEME_ROSE_PINE
 #define THEME_BASE "#191724"
