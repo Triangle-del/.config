@@ -81,6 +81,17 @@ sync_home_file() {
     rsync -a "$source" "$TARGET_HOME/"
 }
 
+sync_scid_options() {
+    source=$HOME/.scid4.7/config/options.dat
+    target=$TARGET_HOME/.scid4.7/config/options.dat
+    if [ ! -f "$source" ]; then
+        printf 'Missing SCID options file: %s\n' "$source" >&2
+        exit 1
+    fi
+    mkdir -p "$(dirname "$target")"
+    sed -e '/^set analysisCommand /d' -e 's/[[:space:]]*$//' "$source" > "$target"
+}
+
 is_feat_subject() {
     subject=$1
     [ "$(printf '%s\n' "$subject" | wc -l)" -eq 1 ] &&
@@ -128,6 +139,8 @@ done
 for name in .bashrc .bash_aliases .profile .vimrc .xinitrc .xprofile .fehbg; do
     sync_home_file "$name"
 done
+
+sync_scid_options
 
 for name in dmenu dwm st; do
     source=$SUCKLESS_ROOT/$name

@@ -6,6 +6,8 @@ Built for dwm + Linux Mint.
 ## Layout
 
 - `home/` contains selected home-directory configuration files.
+- `home/.scid4.7/config/options.dat` contains SCID preferences; machine-specific
+  engine paths and SCID history/data are excluded.
 - `config/` contains selected files from `~/.config/`, preserving their
   relative paths.
 - `config/yazi/` contains file-manager preferences, key bindings, and plugin
