@@ -26,4 +26,22 @@ or suckless sources to refresh this snapshot. The updater stays in `~/.config`
 and is not copied into this repository. Review the result with `git status`;
 the script does not stage or commit changes.
 
+## LAN remote access
+
+The scripts in `config/scripts/` support Wake-on-LAN and SSH over a directly
+connected private LAN. Copy `config/remote-access.conf.example` to
+`~/.config/remote-access.conf` and set the target MAC, `.local` hostname, SSH
+user, LAN broadcast address, and NetworkManager connection name; protect the
+file with `chmod 600`. Keep machine-specific values out of Git.
+Copy that private config to the always-on LAN computer along with
+`wake-laptop-and-ssh.sh`; the laptop cannot run its own wake script while
+suspended.
+
+Use `suspend-laptop-via-ssh.sh` to set Wi-Fi magic-packet wake and suspend the
+laptop. `disable-remote-access.sh` reverses the SSH, Wi-Fi wake, and lid
+inhibitor setup locally. To enable SSH, run `ssh-server-on.sh` locally; it
+allows TCP/22 only from the current private subnet. After installing the
+dotfiles, enable the lid-close behavior with
+`systemctl --user enable --now closed-lid-ssh-inhibit.service`.
+
 ## Notes

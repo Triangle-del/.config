@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep LAN SSH available when the laptop lid is closed
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/systemd-inhibit --what=handle-lid-switch "--who=Closed-lid SSH" "--why=Keep SSH reachable on the local network" --mode=block /usr/bin/sleep infinity
+Restart=on-failure
+
+[Install]
+WantedBy=default.target
