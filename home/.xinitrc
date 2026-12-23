@@ -36,5 +36,5 @@ if command -v pipewire >/dev/null 2>&1 &&
 fi
 picom --config "$HOME/.config/picom/picom.conf" &
 "$HOME/.config/scripts/dwm-status.sh" &
-~/.fehbg &
+"$HOME/.local/state/.fehbg" &
 exec dwm

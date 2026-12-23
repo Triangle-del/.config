@@ -174,17 +174,18 @@ Apply [1].
 [1] https://st.suckless.org/patches/delkey
 
 
-## Why do images not work in st using the w3m image hack?
+## Why do images flicker in w3m?
 
 w3mimg uses a hack that draws an image on top of the terminal emulator Drawable
 window. The hack relies on the terminal to use a single buffer to draw its
 contents directly.
 
-st uses double-buffered drawing so the image is quickly replaced and may show a
-short flicker effect.
+This build draws directly to the window instead of copying an offscreen buffer
+over it after each update, avoiding the flicker caused by double buffering. The
+patch example below is only needed for unmodified versions of st.
 
-Below is a patch example to change st double-buffering to a single Drawable
-buffer.
+For terminal-native SIXEL output instead, run `w3m -sixel`. This requires a
+w3m build with SIXEL support and `img2sixel` available in `PATH`.
 
 diff --git a/x.c b/x.c
 --- a/x.c

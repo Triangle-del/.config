@@ -123,7 +123,6 @@ for path in \
     xfce4/xfconf/xfce-perchannel-xml/xfce4-power-manager.xml \
     xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml \
     xfce4/xfconf/xfce-perchannel-xml/xsettings.xml \
-    systemd/user/closed-lid-ssh-inhibit.service \
     tmux/tmux.conf
 do
     sync_config_file "$path"

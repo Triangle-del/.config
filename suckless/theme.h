@@ -3,7 +3,7 @@
 #define SUCKLESS_THEME_ROSE_PINE 2
 
 /* Change this one value to switch all three programs. */
-#define SUCKLESS_THEME SUCKLESS_THEME_GRUVBOX
+#define SUCKLESS_THEME SUCKLESS_THEME_ROSE_PINE
 
 /* Change this one value to switch the font for all three programs. */
 #define SUCKLESS_FONT_JETBRAINS_MONO_NERD_FONT_MONO 1

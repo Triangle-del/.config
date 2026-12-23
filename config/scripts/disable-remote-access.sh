@@ -14,11 +14,14 @@ fi
 state_file="${XDG_STATE_HOME:-$HOME/.local/state}/remote-access/ssh-lan-cidr"
 connection="${WOL_NM_CONNECTION:-}"
 wake_file="/sys/class/net/wlp4s0/device/power/wakeup"
+inhibit_service=closed-lid-ssh-inhibit
 
 sudo -v
 
-systemctl --user disable --now closed-lid-ssh-inhibit.service
-sudo systemctl disable --now ssh
+sudo rc-service "$inhibit_service" stop
+sudo rc-update del "$inhibit_service" default
+sudo rc-service sshd stop
+sudo rc-update del sshd default
 if [[ -z "$connection" ]]; then
     connection="$(nmcli -g GENERAL.CONNECTION device show wlp4s0)"
 fi
@@ -79,4 +82,4 @@ else
     printf 'No matching TCP/22 allow rule found for %s.\n' "$lan_cidr"
 fi
 
-printf 'Remote access disabled: SSH stopped/disabled, Wi-Fi wake disabled, lid-close inhibitor removed.\n'
+printf 'Remote access disabled: SSH stopped/disabled, Wi-Fi wake disabled, lid-close inhibitor stopped/disabled.\n'

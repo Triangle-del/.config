@@ -84,4 +84,4 @@ route="$(ip -4 route get "$target_ip" 2>/dev/null | head -n 1)" || die "Cannot f
 [[ -n "$route" && "$route" != *" via "* && "$route" == *" dev "* ]] || die "The target is not directly connected; refusing an off-LAN SSH connection."
 
 ssh -4 -p "$ssh_port" -t -o ConnectTimeout=5 -o "HostKeyAlias=$target_host" "$target_user@$target_ip" \
-    'set -e; connection="$(/usr/bin/nmcli -g GENERAL.CONNECTION device show wlp4s0)"; test -n "$connection"; sudo -- /usr/bin/nmcli connection modify "$connection" 802-11-wireless.wake-on-wlan magic; sudo -- /usr/bin/systemctl suspend'
+    'set -e; connection="$(/usr/bin/nmcli -g GENERAL.CONNECTION device show wlp4s0)"; test -n "$connection"; sudo -- /usr/bin/nmcli connection modify "$connection" 802-11-wireless.wake-on-wlan magic; sudo -- /usr/bin/loginctl suspend'

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Unified user daemon runner for Silhouette.
-# Adapts between systemd user units and process-based supervision (OpenRC / non-systemd).
+# User daemon runner for Silhouette on OpenRC.
+# User daemons are managed directly as processes; OpenRC supervises system services.
 #
 # Usage:
 #   user-service.sh restart <service>
@@ -27,23 +27,10 @@ if [ -r "$scripts_dir/lib/lib-rust.sh" ]; then
     fi
 fi
 
-is_systemd_user_active() {
-    [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && \
-        systemctl --user is-active --quiet "$1" 2>/dev/null
-}
-
-is_systemd_user_enabled() {
-    [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1 && \
-        systemctl --user is-enabled --quiet "$1" 2>/dev/null
-}
-
 case "$service" in
     hypridle)
         case "$cmd" in
             restart)
-                if is_systemd_user_active hypridle || is_systemd_user_enabled hypridle; then
-                    exec systemctl --user restart hypridle
-                fi
                 pkill -x hypridle 2>/dev/null || true
                 sleep 0.1
                 if command -v hypridle >/dev/null 2>&1; then
@@ -51,28 +38,15 @@ case "$service" in
                 fi
                 ;;
             start)
-                if is_systemd_user_active hypridle; then
-                    exit 0
-                fi
-                if is_systemd_user_enabled hypridle; then
-                    exec systemctl --user start hypridle
-                fi
                 if command -v hypridle >/dev/null 2>&1; then
                     pgrep -x hypridle >/dev/null || (hypridle & disown)
                 fi
                 ;;
             stop)
-                if is_systemd_user_active hypridle || is_systemd_user_enabled hypridle; then
-                    systemctl --user stop hypridle 2>/dev/null || true
-                fi
                 pkill -x hypridle 2>/dev/null || true
                 ;;
             status)
-                if is_systemd_user_active hypridle; then
-                    systemctl --user status hypridle
-                else
-                    pgrep -x hypridle >/dev/null && echo "hypridle is running" || echo "hypridle is stopped"
-                fi
+                pgrep -x hypridle >/dev/null && echo "hypridle is running" || echo "hypridle is stopped"
                 ;;
             *)
                 echo "usage: user-service.sh <start|stop|restart|status> hypridle" >&2
@@ -84,9 +58,6 @@ case "$service" in
     hyprsunset)
         case "$cmd" in
             restart)
-                if is_systemd_user_active hyprsunset || is_systemd_user_enabled hyprsunset; then
-                    exec systemctl --user restart hyprsunset
-                fi
                 pkill -x hyprsunset 2>/dev/null || true
                 sleep 0.1
                 if command -v hyprsunset >/dev/null 2>&1; then
@@ -94,28 +65,15 @@ case "$service" in
                 fi
                 ;;
             start)
-                if is_systemd_user_active hyprsunset; then
-                    exit 0
-                fi
-                if is_systemd_user_enabled hyprsunset; then
-                    exec systemctl --user start hyprsunset
-                fi
                 if command -v hyprsunset >/dev/null 2>&1; then
                     pgrep -x hyprsunset >/dev/null || (hyprsunset & disown)
                 fi
                 ;;
             stop)
-                if is_systemd_user_active hyprsunset || is_systemd_user_enabled hyprsunset; then
-                    systemctl --user stop hyprsunset 2>/dev/null || true
-                fi
                 pkill -x hyprsunset 2>/dev/null || true
                 ;;
             status)
-                if is_systemd_user_active hyprsunset; then
-                    systemctl --user status hyprsunset
-                else
-                    pgrep -x hyprsunset >/dev/null && echo "hyprsunset is running" || echo "hyprsunset is stopped"
-                fi
+                pgrep -x hyprsunset >/dev/null && echo "hyprsunset is running" || echo "hyprsunset is stopped"
                 ;;
             *)
                 echo "usage: user-service.sh <start|stop|restart|status> hyprsunset" >&2
@@ -128,11 +86,6 @@ case "$service" in
         cfg="${XDG_CONFIG_HOME:-$HOME/.config}/mpd/mpd.conf"
         case "$cmd" in
             restart)
-                if is_systemd_user_active mpd || is_systemd_user_enabled mpd; then
-                    if systemctl --user restart mpd 2>/dev/null; then
-                        exit 0
-                    fi
-                fi
                 pkill -x mpd 2>/dev/null || true
                 sleep 0.1
                 if command -v mpd >/dev/null 2>&1; then
@@ -144,12 +97,6 @@ case "$service" in
                 fi
                 ;;
             start)
-                if is_systemd_user_active mpd; then
-                    exit 0
-                fi
-                if is_systemd_user_enabled mpd; then
-                    exec systemctl --user start mpd
-                fi
                 if command -v mpd >/dev/null 2>&1; then
                     if ! pgrep -x mpd >/dev/null; then
                         if [ -f "$cfg" ]; then
@@ -161,18 +108,10 @@ case "$service" in
                 fi
                 ;;
             stop)
-                if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
-                    systemctl --user stop mpd 2>/dev/null || true
-                    systemctl --user disable mpd 2>/dev/null || true
-                fi
                 pkill -9 mpd 2>/dev/null || true
                 ;;
             status)
-                if is_systemd_user_active mpd; then
-                    systemctl --user status mpd
-                else
-                    pgrep -x mpd >/dev/null && echo "mpd is running" || echo "mpd is stopped"
-                fi
+                pgrep -x mpd >/dev/null && echo "mpd is running" || echo "mpd is stopped"
                 ;;
             *)
                 echo "usage: user-service.sh <start|stop|restart|status> mpd" >&2

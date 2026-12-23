@@ -18,6 +18,7 @@ shopt -s histappend
 # for setting history length see HISTSIZE and HISTFILESIZE in bash(1)
 HISTSIZE=100000
 HISTFILESIZE=200000
+export HISTFILE="$HOME/.cache/bash_history"
 
 # Vi mode breaking ^L clear terminal (not the same on zsh so it's pissing me off)
 # set -o vi
@@ -59,6 +60,7 @@ if [ -n "$force_color_prompt" ]; then
     fi
 fi
 
+PS1="\[\e[1m\]\[\e[31m\][\[\e[33m\]\u\[\e[38;2;96;96;121m\]@\[\e[34m\]\h \[\e[35m\]\w\[\e[31m\]]\[\e[0m\]\$ "
 #PS1='\[\033[37m\]\W \$ \[\033[00m\]'
 
 #if [ "$color_prompt" = yes ]; then
@@ -67,7 +69,7 @@ fi
     #PS1='${debian_chroot:+($debian_chroot)}\u@\h:\w\$ '
 #fi
 #unset color_prompt force_color_prompt
-#
+
 ## If this is an xterm set the title to user@host:dir
 #case "$TERM" in
 #xterm*|rxvt*)
@@ -81,9 +83,6 @@ fi
 if [ -x /usr/bin/dircolors ]; then
     test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
     alias ls='ls --color=auto'
-    #alias dir='dir --color=auto'
-    #alias vdir='vdir --color=auto'
-
     alias grep='grep --color=auto'
     alias fgrep='fgrep --color=auto'
     alias egrep='egrep --color=auto'
@@ -114,6 +113,8 @@ function y() {
 	command rm -f -- "$tmp"
 }
 
+rm -rf ~/.w3m/history ~/.w3m/cookie
+
 # Add an "alert" alias for long running commands.  Use like so:
 #   sleep 10; alert
 alias alert='notify-send --urgency=low -i "$([ $? = 0 ] && echo terminal || echo error)" "$(history|tail -n1|sed -e '\''s/^\s*[0-9]\+\s*//;s/[;&|]\s*alert$//'\'')"'
@@ -138,4 +139,5 @@ if ! shopt -oq posix; then
   fi
 fi
 
+export XDG_CONFIG_HOME="$HOME/.config"
 export PATH="$HOME/.local/bin:$PATH"

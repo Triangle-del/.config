@@ -1,6 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+die() {
+    printf 'ssh-server-on.sh: %s\n' "$*" >&2
+    exit 1
+}
+
+[[ -x /etc/init.d/sshd ]] || die "OpenRC service is missing; install the openssh-openrc package first."
+
 interface="$(ip -4 route show default | awk 'NR == 1 { print $5 }')"
 [[ -n "$interface" ]] || {
     echo "No active IPv4 network interface found." >&2
@@ -35,6 +42,11 @@ chmod 700 "$state_dir"
 printf '%s\n' "$lan_cidr" > "$state_dir/ssh-lan-cidr"
 chmod 600 "$state_dir/ssh-lan-cidr"
 
+sudo ssh-keygen -A
+sudo sshd -t
 sudo ufw allow from "$lan_cidr" to any port 22 proto tcp
-sudo systemctl start ssh
-systemctl is-active --quiet ssh && echo "SSH server is running; firewall allows TCP/22 only from $lan_cidr."
+sudo ufw --force enable
+sudo rc-update add sshd default
+sudo rc-service sshd start
+sudo rc-service sshd status >/dev/null
+printf 'SSH server is running and configured to start at boot; UFW allows TCP/22 from %s.\n' "$lan_cidr"
