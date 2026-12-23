@@ -5,6 +5,19 @@
 /* Change this one value to switch all three programs. */
 #define SUCKLESS_THEME SUCKLESS_THEME_GRUVBOX
 
+/* Change this one value to switch the font for all three programs. */
+#define SUCKLESS_FONT_JETBRAINS_MONO_NERD_FONT_MONO 1
+#define SUCKLESS_FONT_IOSEVKA_NERD_FONT_MONO 2
+#define SUCKLESS_FONT SUCKLESS_FONT_JETBRAINS_MONO_NERD_FONT_MONO
+
+#if SUCKLESS_FONT == SUCKLESS_FONT_JETBRAINS_MONO_NERD_FONT_MONO
+#define SUCKLESS_FONT_NAME "JetBrainsMono Nerd Font Mono"
+#elif SUCKLESS_FONT == SUCKLESS_FONT_IOSEVKA_NERD_FONT_MONO
+#define SUCKLESS_FONT_NAME "Iosevka Nerd Font Mono"
+#else
+#error "Unsupported SUCKLESS_FONT value"
+#endif
+
 #if SUCKLESS_THEME == SUCKLESS_THEME_ROSE_PINE
 #define THEME_BASE "#191724"
 #define THEME_SURFACE "#1f1d2e"

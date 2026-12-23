@@ -6,7 +6,7 @@
  *
  * font: see http://freedesktop.org/software/fontconfig/fontconfig-user.html
  */
-static char *font = "Iosevka Nerd Font Mono:pixelsize=18:antialias=true:autohint=true";
+static char *font = SUCKLESS_FONT_NAME ":pixelsize=18:antialias=true:autohint=true";
 static int borderpx = 0;
 
 /*

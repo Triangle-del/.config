@@ -65,8 +65,8 @@ sync_config_file() {
     source=$CONFIG_ROOT/$1
     target=$TARGET_CONFIG/$1
     if [ ! -f "$source" ]; then
-        printf 'Missing configuration file: %s\n' "$source" >&2
-        exit 1
+        printf 'Skipping unavailable configuration file: %s\n' "$source" >&2
+        return 0
     fi
     mkdir -p "$(dirname "$target")"
     rsync -a "$source" "$target"
@@ -75,8 +75,8 @@ sync_config_file() {
 sync_home_file() {
     source=$HOME/$1
     if [ ! -f "$source" ]; then
-        printf 'Missing home configuration file: %s\n' "$source" >&2
-        exit 1
+        printf 'Skipping unavailable home configuration file: %s\n' "$source" >&2
+        return 0
     fi
     rsync -a "$source" "$TARGET_HOME/"
 }
@@ -85,8 +85,8 @@ sync_scid_options() {
     source=$HOME/.scid4.7/config/options.dat
     target=$TARGET_HOME/.scid4.7/config/options.dat
     if [ ! -f "$source" ]; then
-        printf 'Missing SCID options file: %s\n' "$source" >&2
-        exit 1
+        printf 'Skipping unavailable SCID options file: %s\n' "$source" >&2
+        return 0
     fi
     mkdir -p "$(dirname "$target")"
     sed -e '/^set analysisCommand /d' -e 's/[[:space:]]*$//' "$source" > "$target"
@@ -166,12 +166,12 @@ done
 rsync -a "$SUCKLESS_ROOT/theme.h" "$TARGET_SUCKLESS/theme.h"
 
 if [ ! -d "$TUI_VIEWER_ROOT" ]; then
-    printf 'Missing tui-viewer source directory: %s\n' "$TUI_VIEWER_ROOT" >&2
-    exit 1
+    printf 'Skipping unavailable tui-viewer source directory: %s\n' "$TUI_VIEWER_ROOT" >&2
+else
+    mkdir -p "$TARGET_PROJECTS/tui-viewer"
+    rsync -a --exclude='/.git/' --exclude='/tui-viewer' \
+        "$TUI_VIEWER_ROOT/" "$TARGET_PROJECTS/tui-viewer/"
 fi
-mkdir -p "$TARGET_PROJECTS/tui-viewer"
-rsync -a --exclude='/.git/' --exclude='/tui-viewer' \
-    "$TUI_VIEWER_ROOT/" "$TARGET_PROJECTS/tui-viewer/"
 
 printf 'Updated dotfiles snapshot at %s\n' "$DOTFILES_ROOT"
 if [ "$AUTO_COMMIT" -eq 1 ]; then

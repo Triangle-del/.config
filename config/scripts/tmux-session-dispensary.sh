@@ -113,7 +113,7 @@ if [[ "${1:-}" == "--_create-suggestions" ]]; then
         fi
         [[ -n "$search_root" ]] || search_root=/
         if [[ -d "$search_root" ]]; then
-            fdfind --type d --max-depth 1 . "$search_root" 2>/dev/null |
+            fd --type d --max-depth 1 . "$search_root" 2>/dev/null |
                 sort -u |
                 while IFS= read -r candidate; do
                     candidate="${candidate%/}"
@@ -121,7 +121,7 @@ if [[ "${1:-}" == "--_create-suggestions" ]]; then
                 done
         fi
     else
-        fdfind --type d --max-depth 1 . "${DIRS[@]}" 2>/dev/null |
+        fd --type d --max-depth 1 . "${DIRS[@]}" 2>/dev/null |
             sort -u |
             while IFS= read -r candidate; do
                 case "$candidate" in
@@ -243,8 +243,8 @@ else
         exit 1
     }
 
-    command -v fdfind >/dev/null 2>&1 || {
-        printf 'Error: fdfind is not installed.\n' >&2
+    command -v fd >/dev/null 2>&1 || {
+        printf 'Error: fd is not installed.\n' >&2
         exit 1
     }
 
@@ -266,7 +266,7 @@ else
         ) || fzf_status=$?
     else
         fzf_output=$(
-            fdfind --type d --max-depth 1 . "${DIRS[@]}" 2>/dev/null |
+            fd --type d --max-depth 1 . "${DIRS[@]}" 2>/dev/null |
                 sort -u |
                 fzf \
                     --print-query \

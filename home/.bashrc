@@ -59,7 +59,7 @@ if [ -n "$force_color_prompt" ]; then
     fi
 fi
 
-PS1='\[\033[37m\]\W \$ \[\033[00m\]'
+#PS1='\[\033[37m\]\W \$ \[\033[00m\]'
 
 #if [ "$color_prompt" = yes ]; then
     #PS1='${debian_chroot:+($debian_chroot)}\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]\$ '
@@ -100,6 +100,11 @@ export EDITOR=vim
 alias ll='ls -alF'
 alias la='ls -A'
 alias l='ls -CF'
+alias cc="gcc -Wall -Wextra -std=c99 -pedantic "
+alias v="vim"
+alias ci="copilot"
+alias crawl="wget --recursive --page-requisites --adjust-extension --convert-links"
+alias ts="~/.config/scripts/tmux-session-dispensary.sh"
 
 function y() {
 	local tmp cwd; tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
@@ -133,5 +138,4 @@ if ! shopt -oq posix; then
   fi
 fi
 
-# opencode
-export PATH=/home/jomet/.opencode/bin:$PATH
+export PATH="$HOME/.local/bin:$PATH"
