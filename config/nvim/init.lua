@@ -68,9 +68,12 @@ function EwSquishIt(color)
     end
 end
 
-EwSquishIt("rose-pine-moon")
+EwSquishIt("retrobox")
 
 vim.api.nvim_create_autocmd("LspAttach", { callback = function(ev) local client = vim.lsp.get_client_by_id(ev.data.client_id); if client then vim.api.nvim_buf_set_option(ev.buf, "omnifunc", "v:lua.vim.lsp.omnifunc"); if client:supports_method("textDocument/completion") then vim.lsp.completion.enable(true, client.id, ev.buf, { autotrigger = true }) end end end })
-vim.lsp.config("clangd", { cmd = { "clangd", "--fallback-style=LLVM" } })
+
+vim.api.nvim_create_user_command("ClangdFormatSetup", function() local format_file = vim.fs.joinpath(vim.fn.getcwd(), ".clang-format") if vim.fn.filereadable(format_file) == 1 then vim.notify( format_file .. " already exists; leaving it unchanged", vim.log.levels.WARN) return end local style = { "BasedOnStyle: LLVM", "IndentWidth: 4", "TabWidth: 4", "UseTab: Never", "ColumnLimit: 80", "BreakBeforeBraces: Custom", "BraceWrapping:", "  AfterFunction: true", "  AfterControlStatement: Never", "AllowShortFunctionsOnASingleLine: None", } if vim.fn.writefile(style, format_file) ~= 0 then vim.notify("Failed to create " .. format_file, vim.log.levels.ERROR) return end vim.notify("Created " .. format_file, vim.log.levels.INFO) end, { desc = "Create .clang-format in the current directory", })
+vim.lsp.config("clangd", { cmd = { "clangd", "--fallback-style=GNU" }, single_file_support = true, capabilities = { textDocument = { completion = { editsNearCursor = true, }, }, offsetEncoding = { 'utf-8', 'utf-16' }, }, })
+
 vim.lsp.enable({ "ruff", "marksman", "tinymist", "clangd" })
 vim.lsp.config("tinymist", { settings = { formatterMode = "typstyle", exportPdf = "never" } }); vim.diagnostic.config({ virtual_text = { prefix = "■", spacing = 6, hl_mode = "combine", format = function(d) return string.format("%s [%s]", d.message, d.source or d.code or "") end }, signs = true, underline = true, update_in_insert = false, severity_sort = true, float = { border = "rounded", header = "Diagnostic(s):", source = "always", focusable = true } }); local typst_loaded = false; vim.api.nvim_create_autocmd("FileType", { pattern = "typst", callback = function() if typst_loaded then return end typst_loaded = true vim.schedule(function() vim.cmd.packadd("typst-preview.nvim") local ok, typst = pcall(require, "typst-preview") if not ok then vim.notify("typst-preview failed to load") return end typst.setup({}) vim.notify("typst-preview initialized") end) end, })

@@ -105,6 +105,12 @@ alias ci="copilot"
 alias crawl="wget --recursive --page-requisites --adjust-extension --convert-links"
 alias ts="~/.config/scripts/tmux-session-dispensary.sh"
 
+w3m-img() {
+    local query
+    query=$(jq -rn --arg q "$*" '$q | @uri')
+    w3m "https://www.flickr.com/search/?text=$query"
+}
+
 function y() {
 	local tmp cwd; tmp="$(mktemp -t "yazi-cwd.XXXXXX")"
 	command yazi "$@" --cwd-file="$tmp"
@@ -113,7 +119,7 @@ function y() {
 	command rm -f -- "$tmp"
 }
 
-rm -rf ~/.w3m/history ~/.w3m/cookie
+rm -rf ~/.w3m/history ~/.w3m/cookie ~/.lyrics ~/.pki
 
 # Add an "alert" alias for long running commands.  Use like so:
 #   sleep 10; alert
